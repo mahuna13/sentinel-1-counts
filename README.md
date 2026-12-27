@@ -131,3 +131,7 @@ Libya, Algeria, Angola and Mongolia.
   latitude, which is an approximation.
 - 2021 includes the S1B failure of 23 December 2021; 2025 includes the start
   of S1C.
+
+## Licence
+
+The code is under the MIT licence (see `LICENSE`).

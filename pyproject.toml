@@ -7,6 +7,7 @@ name = "s1-counts"
 version = "0.1.0"
 description = "Worldwide Sentinel-1 acquisition counts per year (total, ascending, descending, per satellite) from catalogue footprints"
 readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
   "numpy",
