@@ -5,6 +5,9 @@ Worldwide maps of how many Sentinel-1 dates cover each 0.01° pixel in a year,
 satellite (S1A, S1B, S1C). The maps are built from catalogue footprints only.
 No imagery is read, so all six years take about ten minutes and 0.5 GB.
 
+**Dashboard:** <https://mahuna13.github.io/s1_counts/> shows every year on a
+map, with the tables per region and country.
+
 ![S1 dates per year](results/overview.png)
 
 ## Run it
@@ -15,6 +18,7 @@ pip install -e .          # Python 3.10 or later; dependencies are in pyproject.
 
 s1-counts build           # search the catalogue, write the maps and tables for 2020–2025
 s1-counts figure          # redraw results/overview.png
+s1-counts dashboard       # rewrite the dashboard data in docs/data
 ```
 
 No account or key is needed; the catalogue and the country boundaries are
@@ -44,8 +48,25 @@ items, then each year's map takes 40–50 seconds.
 | `results/by_region.csv` | the same for the world and per continent (Russia separate, Antarctica left out) |
 | `results/overview.png` | all dates, ascending and descending for each year, land only |
 
-`data/` is not tracked in git, because the build recreates it. `results/` is
-tracked.
+| `docs/data/` | the dashboard's data: one 4096 × 4096 image per year (about 10 km a pixel), country codes and outlines, and the tables as JSON |
+
+`data/` is not tracked in git, because the build recreates it. `results/` and
+`docs/` are tracked.
+
+## Dashboard
+
+`docs/` is a static page with no build step and no external map service; it
+is served by GitHub Pages from the `docs` folder of `main`. To look at it
+locally:
+
+```bash
+python -m http.server -d docs      # then open http://localhost:8000
+```
+
+The page draws the counts itself from the yearly images, in which ascending
+and descending counts are packed into the colour channels, so pointing at the
+map gives the exact counts at that pixel. After `s1-counts build` for a new
+year, run `s1-counts dashboard` and commit `docs/data`.
 
 ## Method
 
@@ -69,6 +90,7 @@ tracked.
 | `counts.py` | footprints to count maps, written as GeoTIFF |
 | `summary.py` | country raster; statistics per country and region |
 | `figure.py` | overview figure |
+| `dashboard.py` | data for the page in `docs/` |
 | `__main__.py` | the `s1-counts` command |
 
 ## Results (land without Antarctica, 134.8 million km²)

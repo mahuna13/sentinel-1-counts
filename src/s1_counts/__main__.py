@@ -1,4 +1,4 @@
-"""Command line: ``s1-counts build`` then ``s1-counts figure``."""
+"""Command line: ``s1-counts build``, then ``s1-counts figure`` and ``s1-counts dashboard``."""
 from __future__ import annotations
 
 import argparse
@@ -51,13 +51,18 @@ def main(argv=None) -> int:
     b.add_argument("--workers", type=int, default=WORKERS, help=f"parallel tiles (default {WORKERS})")
     b.add_argument("--force", action="store_true", help="rebuild count maps that already exist")
     sub.add_parser("figure", help="draw results/overview.png from the count maps")
+    sub.add_parser("dashboard", help="write the data of the web dashboard to docs/data")
     args = ap.parse_args(argv)
     if args.command == "build":
         build(args.years, args.workers, args.force)
-    else:
+    elif args.command == "figure":
         from s1_counts import figure
 
         figure.plot()
+    else:
+        from s1_counts import dashboard
+
+        dashboard.build()
     return 0
 
 

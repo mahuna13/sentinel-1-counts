@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel-1 coverage per year, 2020–2025</title>
+<meta name="description" content="How many Sentinel-1 dates cover each place in a year, 2020 to 2025, counted from catalogue footprints.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #ffffff; --wash: #f5f5f4; --line: #e2e2e0;
+    --text: #191919; --text-2: #666666;
+    --none: #f47230; --asc: #00b894; --desc: #f2a600; --both: #257de0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 18px; margin: 0; }
+  p { margin: 0 0 12px; }
+  a { color: #1b64be; }
+  .lede { max-width: 760px; color: var(--text-2); }
+  section { margin-top: 36px; }
+  .note { color: var(--text-2); font-size: 13px; margin-top: 8px; max-width: 860px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 20px 0 10px; }
+  .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .group > span, label { color: var(--text-2); font-size: 13px; }
+  .seg-buttons { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  button { font: inherit; color: var(--text); background: var(--surface); border: 0; padding: 5px 11px; cursor: pointer; }
+  .seg-buttons button + button { border-left: 1px solid var(--line); }
+  button:hover { background: var(--wash); }
+  button[aria-pressed="true"] { background: var(--text); color: #fff; }
+  button:focus-visible, select:focus-visible, input:focus-visible, .seg:focus-visible, tr:focus-visible {
+    outline: 2px solid #1b64be; outline-offset: 1px; }
+  #play { border: 1px solid var(--line); border-radius: 6px; min-width: 64px; }
+  select, input[type=search] { max-width: 100%; font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+
+  #map { height: min(64vh, 620px); min-height: 380px; border: 1px solid var(--line); border-radius: 8px;
+         background: #eef1f3; }
+  #map.loading canvas.counts { opacity: .55; }
+  canvas.counts.crisp { image-rendering: pixelated; }
+  .leaflet-container { font: inherit; }
+  .panel { background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 6px;
+           padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  .legend-row { display: flex; align-items: center; gap: 7px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+  .readout { min-width: 170px; }
+  .readout .place { font-weight: 600; }
+  .readout .where { color: var(--text-2); }
+  .readout table { border-collapse: collapse; margin-top: 4px; width: 100%; }
+  .readout td { padding: 0; }
+  .readout td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .readout tr:not(.on) td { color: var(--text-2); font-weight: 400; }
+
+  .head { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between;
+          margin-bottom: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tile .label { color: var(--text-2); font-size: 13px; }
+  .tile .value { font-size: 28px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .sub { color: var(--text-2); font-size: 13px; }
+  @media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    main { padding: 20px 14px 40px; } button { padding: 5px 8px; } .key { padding-left: 0; } }
+
+  .key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin-bottom: 8px; padding-left: 52px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; cursor: pointer; }
+  .bar-row .yr { width: 42px; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .bar-row.on .yr { color: var(--text); font-weight: 700; }
+  .bar { flex: 1; display: flex; gap: 2px; height: 26px; border-radius: 4px; overflow: hidden; }
+  .seg { min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
+         font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .seg:hover, .seg:focus-visible { filter: brightness(1.12); }
+  #tip { position: fixed; z-index: 2000; pointer-events: none; display: none; max-width: 260px; }
+  #tip strong { font-size: 15px; }
+  #tip .stroke { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+
+  .table-wrap { max-height: 460px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table.countries { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.countries th, table.countries td { padding: 6px 12px; text-align: right; white-space: nowrap;
+    font-variant-numeric: tabular-nums; }
+  table.countries th:first-child, table.countries td:first-child { text-align: left; white-space: normal; }
+  table.countries thead th { position: sticky; top: 0; background: var(--wash); font-weight: 600; cursor: pointer;
+    border-bottom: 1px solid var(--line); user-select: none; }
+  table.countries tbody tr { border-top: 1px solid var(--line); cursor: pointer; }
+  table.countries tbody tr:hover { background: var(--wash); }
+  table.countries tbody tr.on { background: #e8f1fd; }
+  figure { margin: 14px 0 0; }
+  figure img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; }
+  footer ul { margin: 6px 0 12px; padding-left: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sentinel-1 coverage per year, 2020–2025</h1>
+    <p class="lede">How many Sentinel-1 dates cover each place in a year, counted from the footprints of
+      every scene in the Microsoft Planetary Computer catalogue. Sentinel-1B failed in December 2021 and
+      Sentinel-1C started in 2025; in the three years between, about a quarter of the land has no scene at all.</p>
+  </header>
+
+  <div class="controls">
+    <div class="group"><span>Year</span><div class="seg-buttons" id="years"></div>
+      <button id="play" type="button" aria-pressed="false">Play</button></div>
+    <div class="group"><span>Show</span><div class="seg-buttons" id="bands"></div></div>
+  </div>
+  <div id="map" class="loading" aria-label="Map of Sentinel-1 dates per year"></div>
+  <p class="note" id="caption">Loading…</p>
+
+  <section>
+    <div class="head">
+      <h2 id="stats-title">Land by coverage</h2>
+      <label>Region or country <select id="place"></select></label>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="key" id="key"></div>
+    <div id="bars"></div>
+    <p class="note">Share of the land area with no Sentinel-1 date in the year, with dates from one orbit
+      direction only, or from both. Antarctica is left out of the world and regional figures.</p>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2 id="table-title">Countries</h2>
+      <label>Find <input type="search" id="find" placeholder="country name"></label>
+    </div>
+    <div class="table-wrap"><table class="countries"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="note">Click a column to sort and a row to show that country above.</p>
+  </section>
+
+  <section>
+    <h2>All years at a glance</h2>
+    <figure><img src="data/overview.png" loading="lazy" width="2700" height="2706"
+      alt="Maps of Sentinel-1 dates per year for 2020 to 2025: all dates, ascending and descending."></figure>
+  </section>
+
+  <footer>
+    <strong>How to read it</strong>
+    <ul>
+      <li>One date is one day and orbit direction on which a scene's outline covers the place, so
+        all dates = ascending + descending.</li>
+      <li>The map samples the count every 10 km or so. The full maps are 0.01° GeoTIFFs with a band per
+        satellite; the <a href="https://github.com/mahuna13/s1_counts">code</a> rebuilds them in about ten minutes.</li>
+      <li>The counts show what this catalogue holds, in the standard land mode (IW) only. Other archives may
+        differ, and areas imaged only in the wide-swath mode, mostly polar, show as zero.</li>
+    </ul>
+    Scene footprints: Copernicus Sentinel-1, from the Microsoft Planetary Computer <code>sentinel-1-rtc</code>
+    collection. Countries: Natural Earth.
+    Tables: <a href="https://github.com/mahuna13/s1_counts/blob/main/results/by_country.csv">by country</a>,
+    <a href="https://github.com/mahuna13/s1_counts/blob/main/results/by_region.csv">by region</a>.
+  </footer>
+</main>
+<div id="tip" class="panel" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+"use strict";
+// Coverage classes of the tables, in stack order (colours checked for colour-blind separation in this order).
+const CLASSES = [
+  { label: "No S1", color: "#f47230", ink: "#191919" },
+  { label: "Ascending only", color: "#00b894", ink: "#191919" },
+  { label: "Descending only", color: "#f2a600", ink: "#191919" },
+  { label: "Both directions", color: "#257de0", ink: "#ffffff" },
+];
+// Map classes: dates per year. One blue ramp; land with no date gets its own colour.
+const BINS = [
+  { upTo: 0, label: "No S1 (land)", color: "#f6b68f" },
+  { upTo: 15, label: "1–15 dates", color: "#84b9f3" },
+  { upTo: 30, label: "16–30 dates", color: "#338ced" },
+  { upTo: 60, label: "31–60 dates", color: "#1b64be" },
+  { upTo: Infinity, label: "> 60 dates", color: "#0e3d7e" },
+];
+const BANDS = [["total", "All dates"], ["ascending", "Ascending"], ["descending", "Descending"]];
+const COLUMNS = [
+  ["Country", p => p.name], ["Land, 1000 km²", p => p.land_km2 / 1000],
+  ["No S1, 1000 km²", (p, y) => p.years[y][0] * p.land_km2 / 1000], ["No S1", (p, y) => p.years[y][0]], ["Ascending only", (p, y) => p.years[y][1]],
+  ["Descending only", (p, y) => p.years[y][2]], ["Both", (p, y) => p.years[y][3]],
+  ["Mean dates", (p, y) => p.years[y][4]],
+];
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const pct = v => (100 * v).toFixed(1) + "%";
+const num = (v, d = 0) => v.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+let stats, N, places = {}, byCode = {};
+let codes = null, counts = null, canvas, ctx, map, readout, hover = null;
+const state = { year: null, band: "total", place: "World", sort: 2, desc: true, timer: null, token: 0 };
+
+// ---------------------------------------------------------------- data
+async function pixels(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url + ": " + res.status);
+  const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(bmp, 0, 0);
+  bmp.close();
+  return x.getImageData(0, 0, N, N).data;
+}
+
+// Counts are packed as R = ascending low byte, G = descending low byte, B = the two high nibbles.
+const ascAt = j => counts[j] | (counts[j + 2] >> 4) << 8;
+const descAt = j => counts[j + 1] | (counts[j + 2] & 15) << 8;
+
+function rgba(hex) {            // "#rrggbb" -> little-endian 0xAABBGGRR
+  const v = parseInt(hex.slice(1), 16);
+  return (0xff000000 | (v & 0xff) << 16 | (v & 0xff00) | v >> 16) >>> 0;
+}
+
+function draw() {
+  if (!counts || !codes) return;
+  const lut = new Uint32Array(62);
+  for (let v = 1; v < 62; v++) lut[v] = rgba(BINS.find(b => v <= b.upTo).color);
+  const none = rgba(BINS[0].color), band = state.band;
+  const img = ctx.createImageData(N, N), out = new Uint32Array(img.data.buffer);
+  for (let i = 0, j = 0; i < N * N; i++, j += 4) {
+    const a = ascAt(j), d = descAt(j);
+    const v = band === "total" ? a + d : band === "ascending" ? a : d;
+    out[i] = v ? lut[v > 61 ? 61 : v] : codes[i] ? none : 0;      // sea with no date stays clear
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+async function loadYear(year) {
+  const token = ++state.token;
+  $("map").classList.add("loading");
+  const data = await pixels(`data/counts_${year}.png`);
+  if (token !== state.token) return;          // a later choice won
+  counts = data;
+  draw();
+  $("map").classList.remove("loading");
+  showReadout();
+}
+
+// ---------------------------------------------------------------- map
+function sample(latlng) {
+  const { lat, lng } = latlng;
+  if (!counts || !codes || lng < -180 || lng >= 180 || Math.abs(lat) > 85.05) return null;
+  const s = Math.sin(lat * Math.PI / 180);
+  const x = Math.floor((lng + 180) / 360 * N);
+  const y = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N);
+  const i = y * N + x;
+  return { asc: ascAt(4 * i), desc: descAt(4 * i), place: byCode[codes[i]] };
+}
+
+function showReadout() {
+  const v = hover && sample(hover);
+  readout.replaceChildren();
+  if (!v) { readout.append(el("div", "where", "Point at the map for the counts")); return; }
+  const lat = Math.abs(hover.lat).toFixed(2) + "°" + (hover.lat < 0 ? "S" : "N");
+  const lon = Math.abs(hover.lng).toFixed(2) + "°" + (hover.lng < 0 ? "W" : "E");
+  readout.append(el("div", "place", v.place ? v.place.name : "Sea"), el("div", "where", `${lat} ${lon} · ${state.year}`));
+  const t = el("table");
+  for (const [key, label, value] of [["total", "All dates", v.asc + v.desc], ["ascending", "Ascending", v.asc], ["descending", "Descending", v.desc]]) {
+    const r = el("tr", key === state.band ? "on" : "");
+    r.append(el("td", "", label), el("td", "", String(value)));
+    t.append(r);
+  }
+  readout.append(t);
+}
+
+function makeMap(borders) {
+  map = L.map("map", { minZoom: 1, maxZoom: 7, zoomSnap: 0.25, maxBounds: [[-85.06, -200], [85.06, 200]], maxBoundsViscosity: 0.8 });
+  map.fitBounds([[-52, -180], [80, 180]]);
+  map.attributionControl.addAttribution("Sentinel-1 footprints · Natural Earth");
+  for (const [name, z] of [["counts", 350], ["borders", 360]]) {   // no basemap: land is always coloured
+    const pane = map.createPane(name);
+    pane.style.zIndex = z;
+    pane.style.pointerEvents = "none";
+  }
+
+  // The counts are drawn on one canvas that Leaflet places like an image overlay.
+  canvas = document.createElement("canvas");
+  canvas.width = canvas.height = N;
+  canvas.className = "counts";
+  ctx = canvas.getContext("2d");
+  const CanvasOverlay = L.ImageOverlay.extend({
+    _initImage() {
+      this._image = this._url;
+      this._image.classList.add("leaflet-image-layer");
+      if (this._zoomAnimated) this._image.classList.add("leaflet-zoom-animated");
+    },
+  });
+  new CanvasOverlay(canvas, [[-85.0511287798066, -180], [85.0511287798066, 180]], { pane: "counts" }).addTo(map);
+  const crisp = () => canvas.classList.toggle("crisp", map.getZoom() >= Math.log2(N / 256));
+  map.on("zoomend", crisp);
+  crisp();
+
+  L.geoJSON(borders, { renderer: L.canvas({ pane: "borders" }), interactive: false,
+                       style: { color: "#191919", weight: 0.6, opacity: 0.45, fill: false } }).addTo(map);
+
+  const legend = L.control({ position: "bottomleft" });
+  legend.onAdd = () => {
+    const box = el("div", "panel");
+    for (const b of BINS) {
+      const row = el("div", "legend-row");
+      const sw = el("span", "swatch");
+      sw.style.background = b.color;
+      row.append(sw, el("span", "", b.label));
+      box.append(row);
+    }
+    return box;
+  };
+  legend.addTo(map);
+  const info = L.control({ position: "topright" });
+  info.onAdd = () => (readout = el("div", "panel readout"));
+  info.addTo(map);
+  showReadout();
+
+  map.on("mousemove", e => { hover = e.latlng; showReadout(); });
+  map.on("mouseout", () => { hover = null; showReadout(); });
+  map.on("click", e => {
+    hover = e.latlng;
+    showReadout();
+    const v = sample(e.latlng);
+    if (v && v.place) setPlace(v.place.id);
+  });
+}
+
+// ---------------------------------------------------------------- controls
+function buttons(host, items, current, pick) {
+  host.replaceChildren();
+  for (const [value, label] of items) {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(value === current));
+    b.onclick = () => pick(value);
+    host.append(b);
+  }
+}
+
+function setYear(year) {
+  state.year = year;
+  buttons($("years"), stats.years.map(y => [y, String(y)]), year, y => { stop(); setYear(y); });
+  const sats = stats.satellites[year].join(" and ");
+  $("caption").textContent = `${year}: ${num(stats.items[year])} scenes in the catalogue, from ${sats}. ` +
+    "Colours show dates in the year at the centre of each 10 km pixel; sea is coloured only where scenes cover it.";
+  loadYear(year).catch(e => { $("caption").textContent = "Could not load the map data: " + e.message; });
+  drawStats();
+  drawTable();
+}
+
+function setBand(band) {
+  state.band = band;
+  buttons($("bands"), BANDS, band, setBand);
+  draw();
+  showReadout();
+}
+
+function setPlace(id) {
+  state.place = id;
+  $("place").value = id;
+  drawStats();
+  drawTable();
+}
+
+function stop() {
+  clearInterval(state.timer);
+  state.timer = null;
+  $("play").textContent = "Play";
+  $("play").setAttribute("aria-pressed", "false");
+}
+
+function play() {
+  if (state.timer) return stop();
+  $("play").textContent = "Pause";
+  $("play").setAttribute("aria-pressed", "true");
+  const step = () => setYear(stats.years[(stats.years.indexOf(state.year) + 1) % stats.years.length]);
+  step();
+  state.timer = setInterval(step, 1400);
+}
+
+// ---------------------------------------------------------------- statistics
+function tip(node, build) {
+  const box = $("tip");
+  const show = (x, y) => {
+    box.replaceChildren();
+    build(box);
+    box.style.display = "block";
+    const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(8, Math.min(x + 14, innerWidth - w - 8)) + "px";
+    box.style.top = (y + 18 + h > innerHeight ? y - h - 10 : y + 18) + "px";
+  };
+  node.addEventListener("pointermove", e => show(e.clientX, e.clientY));
+  node.addEventListener("focus", () => { const r = node.getBoundingClientRect(); show(r.left + r.width / 2, r.bottom - 12); });
+  for (const type of ["pointerleave", "blur"]) node.addEventListener(type, () => { box.style.display = "none"; });
+}
+
+function drawStats() {
+  const p = places[state.place], y = state.year, v = p.years[y];
+  $("stats-title").textContent = `Land by coverage: ${p.name}`;
+  const tiles = [
+    ["Land with no S1", v ? pct(v[0]) : "–", v ? `${num(v[0] * p.land_km2 / 1e6, 2)} of ${num(p.land_km2 / 1e6, 2)} million km²` : ""],
+    ["One direction only", v ? pct(v[1] + v[2]) : "–", v ? `ascending ${pct(v[1])}, descending ${pct(v[2])}` : ""],
+    ["Both directions", v ? pct(v[3]) : "–", "ascending and descending"],
+    ["Mean dates in " + y, v ? num(v[4], 1) : "–", v ? `ascending ${num(v[5], 1)}, descending ${num(v[6], 1)}` : ""],
+  ];
+  $("tiles").replaceChildren(...tiles.map(([label, value, sub]) => {
+    const t = el("div", "tile");
+    t.append(el("div", "label", label), el("div", "value", value), el("div", "sub", sub));
+    return t;
+  }));
+
+  $("key").replaceChildren(...CLASSES.map(c => {
+    const k = el("span", "legend-row"), sw = el("span", "swatch");
+    sw.style.background = c.color;
+    k.append(sw, el("span", "", c.label));
+    return k;
+  }));
+  $("bars").replaceChildren(...stats.years.filter(yr => p.years[yr]).map(yr => {
+    const row = el("div", "bar-row" + (yr === y ? " on" : "")), bar = el("div", "bar");
+    row.append(el("span", "yr", String(yr)), bar);
+    row.onclick = () => { stop(); setYear(yr); };
+    CLASSES.forEach((c, k) => {
+      const share = p.years[yr][k];
+      if (share <= 0) return;
+      const s = el("div", "seg", share >= 0.07 ? pct(share) : "");
+      s.style.cssText = `flex:${share} 1 0;background:${c.color};color:${c.ink}`;
+      s.tabIndex = 0;
+      s.setAttribute("aria-label", `${yr}, ${c.label}: ${pct(share)} of land`);
+      tip(s, box => {
+        const head = el("div"), stroke = el("span", "stroke");
+        stroke.style.background = c.color;
+        head.append(el("strong", "", pct(share)), document.createTextNode(" of land"));
+        const name = el("div");
+        name.append(stroke, document.createTextNode(`${c.label} · ${yr}`));
+        box.append(head, name, el("div", "where", `${num(share * p.land_km2 / 1e6, 2)} million km² · ${p.name}`));
+      });
+      bar.append(s);
+    });
+    return row;
+  }));
+}
+
+function drawTable() {
+  const y = state.year, find = $("find").value.trim().toLowerCase();
+  $("table-title").textContent = `Countries in ${y}`;
+  $("thead").replaceChildren(...COLUMNS.map(([label], k) => {
+    const th = el("th", "", label + (k === state.sort ? (state.desc ? " ▾" : " ▴") : ""));
+    th.setAttribute("aria-sort", k === state.sort ? (state.desc ? "descending" : "ascending") : "none");
+    th.onclick = () => { state.desc = k === state.sort ? !state.desc : k > 0; state.sort = k; drawTable(); };
+    return th;
+  }));
+  const get = COLUMNS[state.sort][1], sign = state.desc ? -1 : 1;
+  const rows = stats.places.filter(p => p.kind === "country" && p.years[y] && p.name.toLowerCase().includes(find))
+    .sort((a, b) => {
+      const u = get(a, y), v = get(b, y);
+      return (typeof u === "string" ? u.localeCompare(v) : u - v) * sign || b.land_km2 - a.land_km2;
+    });
+  $("tbody").replaceChildren(...rows.map(p => {
+    const tr = el("tr", p.id === state.place ? "on" : "");
+    tr.tabIndex = 0;
+    COLUMNS.forEach(([, f], k) => {
+      const v = f(p, y);
+      tr.append(el("td", "", k === 0 ? v : k < 3 ? num(v, v > 0 && v < 10 ? 1 : 0) : k === 7 ? num(v, 1) : pct(v)));
+    });
+    tr.onclick = () => setPlace(p.id);
+    tr.onkeydown = e => { if (e.key === "Enter") setPlace(p.id); };
+    return tr;
+  }));
+}
+
+// ---------------------------------------------------------------- start
+async function start() {
+  stats = await (await fetch("data/stats.json")).json();
+  N = stats.size;
+  for (const p of stats.places) {
+    places[p.id] = p;
+    if (p.code) byCode[p.code] = p;
+  }
+  const select = $("place");
+  for (const [kind, label] of [["region", "Regions"], ["country", "Countries"]]) {
+    const group = el("optgroup");
+    group.label = label;
+    for (const p of stats.places) if (p.kind === kind) { const o = el("option", "", p.name); o.value = p.id; group.append(o); }
+    select.append(group);
+  }
+  select.onchange = () => setPlace(select.value);
+  $("find").oninput = drawTable;
+  $("play").onclick = play;
+  document.addEventListener("keydown", e => {
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest("#map")) return;   // the map pans with the arrows
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const k = stats.years.indexOf(state.year) + (e.key === "ArrowRight" ? 1 : -1);
+    if (stats.years[k] !== undefined) { stop(); setYear(stats.years[k]); }
+  });
+
+  makeMap(await (await fetch("data/borders.json")).json());
+  buttons($("bands"), BANDS, state.band, setBand);
+  setYear(stats.years.includes(2023) ? 2023 : stats.years[stats.years.length - 1]);
+  const d = await pixels("data/countries.png");
+  codes = new Uint16Array(N * N);
+  for (let i = 0, j = 0; i < N * N; i++, j += 4) codes[i] = d[j] | d[j + 1] << 8;
+  draw();
+}
+start().catch(e => { $("caption").textContent = "Could not load the dashboard: " + e.message; });
+</script>
+</body>
+</html>
