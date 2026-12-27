@@ -1,9 +1,10 @@
-"""Command line: ``s1-counts build``, then ``s1-counts figure`` and ``s1-counts dashboard``."""
+"""Command line: ``s1-counts build``, then ``figure``, ``dashboard`` and ``extract``."""
 from __future__ import annotations
 
 import argparse
 import os
 import time
+from pathlib import Path
 
 YEARS = tuple(range(2017, 2026))
 WORKERS = min(32, os.cpu_count() or 1)
@@ -52,6 +53,15 @@ def main(argv=None) -> int:
     b.add_argument("--force", action="store_true", help="rebuild count maps that already exist")
     sub.add_parser("figure", help="draw results/overview.png from the count maps")
     sub.add_parser("dashboard", help="write the data of the web dashboard to docs/data")
+    e = sub.add_parser("extract", help="cut the maps of a country, a continent or a box out of the world maps")
+    e.add_argument("--countries", nargs="+", default=[], metavar="COUNTRY", help="codes or names, e.g. BRA or Brazil")
+    e.add_argument("--continent", help='e.g. "South America"')
+    e.add_argument("--bbox", type=float, nargs=4, metavar=("LON_MIN", "LAT_MIN", "LON_MAX", "LAT_MAX"),
+                   help="a box, alone or to keep only the part of the countries inside it")
+    e.add_argument("--years", type=int, nargs="+", help="default: every year built")
+    e.add_argument("--bands", nargs="+", help="default: all; e.g. total ascending descending")
+    e.add_argument("--no-clip", action="store_true", help="keep the counts outside the chosen countries")
+    e.add_argument("--out", type=Path, help="folder to write to (default: data/regions/NAME)")
     args = ap.parse_args(argv)
     if args.command == "build":
         build(args.years, args.workers, args.force)
@@ -59,10 +69,18 @@ def main(argv=None) -> int:
         from s1_counts import figure
 
         figure.plot()
-    else:
+    elif args.command == "dashboard":
         from s1_counts import dashboard
 
         dashboard.build()
+    else:
+        from s1_counts import regions
+        from s1_counts.paths import DATA, years_built
+
+        name = "_".join([args.continent or "", *args.countries] if args.continent or args.countries else ["box"])
+        out = args.out or DATA / "regions" / name.strip("_").lower().replace(" ", "_")
+        regions.extract(out, args.years or years_built(), args.countries, args.continent, args.bbox, args.bands,
+                        not args.no_clip)
     return 0
 
 

@@ -11,9 +11,9 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+import rasterio.shutil
 import shapely
 from joblib import Parallel, delayed
-from rasterio.enums import Resampling
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 
@@ -86,17 +86,19 @@ def count(items: gpd.GeoDataFrame, names, workers: int) -> np.ndarray:
     return out
 
 
-def write_tif(path, a: np.ndarray, names, tags=None) -> None:
-    """Tiled, compressed GeoTIFF on the world grid, with overviews and named bands."""
+def write_tif(path, a: np.ndarray, names, tags=None, transform=TRANSFORM) -> None:
+    """Cloud-optimised GeoTIFF with overviews and named bands; on the world grid unless ``transform`` is given."""
+    plain, tmp = path.with_name(path.stem + "_plain.tif"), path.with_name(path.stem + "_tmp.tif")
     prof = dict(driver="GTiff", height=a.shape[1], width=a.shape[2], count=a.shape[0], dtype=a.dtype.name,
-                crs="EPSG:4326", transform=TRANSFORM, tiled=True, blockxsize=512, blockysize=512,
-                compress="deflate", predictor=2, zlevel=6, BIGTIFF="IF_SAFER", NUM_THREADS="ALL_CPUS")
-    tmp = path.with_name(path.stem + "_tmp.tif")
-    with rasterio.Env(GDAL_NUM_THREADS="ALL_CPUS", COMPRESS_OVERVIEW="DEFLATE", PREDICTOR_OVERVIEW="2"):
-        with rasterio.open(tmp, "w", **prof) as dst:
+                crs="EPSG:4326", transform=transform, tiled=True, compress="deflate", zlevel=1, BIGTIFF="IF_SAFER")
+    with rasterio.Env(GDAL_NUM_THREADS="ALL_CPUS"):
+        with rasterio.open(plain, "w", **prof) as dst:
             for i, name in enumerate(names):
                 dst.write(a[i], i + 1)
                 dst.set_band_description(i + 1, name)
             dst.update_tags(**(tags or {}))
-            dst.build_overviews([2, 4, 8, 16, 32, 64], Resampling.nearest)
+        # the COG driver only copies, so the file is written plainly first
+        rasterio.shutil.copy(plain, tmp, driver="COG", blocksize=512, compress="deflate", predictor="yes", level=6,
+                             overview_resampling="nearest", bigtiff="IF_SAFER", num_threads="ALL_CPUS")
+    plain.unlink()
     tmp.rename(path)

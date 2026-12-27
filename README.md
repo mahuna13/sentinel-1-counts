@@ -36,6 +36,7 @@ pip install -e .          # Python 3.10 or later; dependencies are in pyproject.
 s1-counts build           # search the catalogue, write the maps and tables for 2017–2025
 s1-counts figure          # redraw results/overview.png
 s1-counts dashboard       # rewrite the dashboard data in docs/data
+s1-counts extract --countries BRA    # cut one country out of the world maps (see below)
 ```
 
 No account or key is needed; the catalogue and the country boundaries are
@@ -54,11 +55,31 @@ search resumes where it stopped.
 Timing on a 32-worker run: the search takes about 7 minutes for 2.46 million
 items, then each year's map takes 40–50 seconds.
 
+## One country, a continent or a box
+
+`extract` cuts a region out of the world maps and writes
+`data/regions/NAME/s1_counts_YYYY.tif`, on the same grid and with the same
+bands, in a few seconds:
+
+```bash
+s1-counts extract --countries BRA                        # by code or by name
+s1-counts extract --continent "South America" --bands total
+s1-counts extract --countries SUR GUY FRA --bbox -62 1 -51 9 --out ../guianas
+s1-counts extract --bbox -48 -22 -40 -14 --years 2023    # a box, nothing clipped
+```
+
+- Counts outside the chosen countries are set to 0; `--no-clip` keeps them.
+- `--bbox` together with countries keeps only the part of those countries
+  inside the box. That is how to get French Guiana without the rest of France.
+- Codes, names and continents are those of `data/countries.csv`.
+- A country that crosses the date line (Russia, Fiji, the United States) gets
+  a window as wide as the world.
+
 ## What it writes
 
 | File | Content |
 |---|---|
-| `data/s1_counts_YYYY.tif` | uint16 GeoTIFF, 37–62 MB a year. Bands `total`, `ascending`, `descending`, `S1A`, `S1B`, `S1C` (named in the band descriptions); overviews to 1/64 |
+| `data/s1_counts_YYYY.tif` | uint16 cloud-optimised GeoTIFF, 38–62 MB a year. Bands `total`, `ascending`, `descending`, `S1A`, `S1B`, `S1C` (named in the band descriptions); overviews to 1/64 |
 | `data/items/items_YYYY.parquet` | GeoParquet, one row per catalogue item: id, datetime, orbit direction, satellite, relative orbit, mode, footprint |
 | `data/countries.tif`, `data/countries.csv` | Natural Earth country code per pixel on the same grid, and the code table |
 | `results/by_country.csv` | per country and year: land area, share of land with no S1, ascending only, descending only and both; mean dates; ascending share of dates |
@@ -108,6 +129,7 @@ year, run `s1-counts dashboard` and commit `docs/data`.
 | `summary.py` | country raster; statistics per country and region |
 | `figure.py` | overview figure |
 | `dashboard.py` | data for the page in `docs/` |
+| `regions.py` | cut a country, a continent or a box out of the world maps |
 | `__main__.py` | the `s1-counts` command |
 
 ## Limits
