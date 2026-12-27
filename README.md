@@ -1,11 +1,11 @@
-# s1_counts
+# sentinel-1-counts
 
 Worldwide maps of how many Sentinel-1 dates cover each 0.01° pixel in a year,
 2020–2025: in total, by orbit direction (ascending, descending) and by
 satellite (S1A, S1B, S1C). The maps are built from catalogue footprints only.
 No imagery is read, so all six years take about ten minutes and 0.5 GB.
 
-**Dashboard:** <https://mahuna13.github.io/s1_counts/> shows every year on a
+**Dashboard:** <https://mahuna13.github.io/sentinel-1-counts/> shows every year on a
 map, with the tables per region and country.
 
 ![S1 dates per year](results/overview.png)
@@ -13,7 +13,7 @@ map, with the tables per region and country.
 ## Run it
 
 ```bash
-git clone git@github.com:mahuna13/s1_counts.git && cd s1_counts
+git clone https://github.com/mahuna13/sentinel-1-counts.git && cd sentinel-1-counts
 pip install -e .          # Python 3.10 or later; dependencies are in pyproject.toml
 
 s1-counts build           # search the catalogue, write the maps and tables for 2020–2025
