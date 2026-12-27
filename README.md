@@ -1,14 +1,31 @@
 # sentinel-1-counts
 
 Worldwide maps of how many Sentinel-1 dates cover each 0.01° pixel in a year,
-2020–2025: in total, by orbit direction (ascending, descending) and by
+2017–2025: in total, by orbit direction (ascending, descending) and by
 satellite (S1A, S1B, S1C). The maps are built from catalogue footprints only.
-No imagery is read, so all six years take about ten minutes and 0.5 GB.
+No imagery is read, so all nine years take about fifteen minutes and 0.8 GB.
 
 **Dashboard:** <https://mahuna13.github.io/sentinel-1-counts/> shows every year on a
 map, with the tables per region and country.
 
 ![S1 dates per year](results/overview.png)
+
+## Results (land without Antarctica, 134.8 million km²)
+
+| | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|
+| Catalogue items | 285,542 | 314,350 | 335,278 | 334,578 | 328,632 | 191,783 | 188,971 | 176,090 | 307,422 |
+| Satellites | S1A, S1B | S1A, S1B | S1A, S1B | S1A, S1B | S1A, S1B | S1A | S1A | S1A | S1A, S1C |
+| No S1 (% of land) | 0.1 | 0.3 | 0.4 | 0.2 | 0.3 | 23.8 | 24.5 | 24.0 | 0.6 |
+| Ascending only (%) | 18.8 | 18.8 | 19.2 | 18.7 | 19.9 | 20.2 | 20.1 | 20.1 | 19.1 |
+| Descending only (%) | 33.5 | 34.0 | 31.4 | 32.8 | 32.8 | 23.7 | 23.9 | 23.7 | 31.7 |
+| Both directions (%) | 47.5 | 47.0 | 49.0 | 48.3 | 47.0 | 32.3 | 31.5 | 32.1 | 48.6 |
+| Mean dates per year | 58.7 | 59.7 | 62.1 | 64.6 | 64.2 | 36.7 | 36.4 | 33.8 | 59.6 |
+
+Share of land with no S1 in 2023, by region: Russia 74 %, Oceania 30 %, Africa
+26 %, South America 17 %, North America 12 %, Asia 12 %, Europe without Russia
+0 %. The largest areas are in Russia, Canada, Australia, Sudan, Kazakhstan,
+Libya, Algeria, Angola and Mongolia.
 
 ## Run it
 
@@ -16,7 +33,7 @@ map, with the tables per region and country.
 git clone https://github.com/mahuna13/sentinel-1-counts.git && cd sentinel-1-counts
 pip install -e .          # Python 3.10 or later; dependencies are in pyproject.toml
 
-s1-counts build           # search the catalogue, write the maps and tables for 2020–2025
+s1-counts build           # search the catalogue, write the maps and tables for 2017–2025
 s1-counts figure          # redraw results/overview.png
 s1-counts dashboard       # rewrite the dashboard data in docs/data
 ```
@@ -34,14 +51,14 @@ A second run does only what is missing: a year whose item list is on disk is
 not searched again, and a year whose map exists is not rebuilt. An interrupted
 search resumes where it stopped.
 
-Timing on a 32-worker run: the search takes 4–5 minutes for 1.53 million
+Timing on a 32-worker run: the search takes about 7 minutes for 2.46 million
 items, then each year's map takes 40–50 seconds.
 
 ## What it writes
 
 | File | Content |
 |---|---|
-| `data/s1_counts_YYYY.tif` | uint16 GeoTIFF, 40–60 MB a year. Bands `total`, `ascending`, `descending`, `S1A`, `S1B`, `S1C` (named in the band descriptions); overviews to 1/64 |
+| `data/s1_counts_YYYY.tif` | uint16 GeoTIFF, 37–62 MB a year. Bands `total`, `ascending`, `descending`, `S1A`, `S1B`, `S1C` (named in the band descriptions); overviews to 1/64 |
 | `data/items/items_YYYY.parquet` | GeoParquet, one row per catalogue item: id, datetime, orbit direction, satellite, relative orbit, mode, footprint |
 | `data/countries.tif`, `data/countries.csv` | Natural Earth country code per pixel on the same grid, and the code table |
 | `results/by_country.csv` | per country and year: land area, share of land with no S1, ascending only, descending only and both; mean dates; ascending share of dates |
@@ -92,32 +109,6 @@ year, run `s1-counts dashboard` and commit `docs/data`.
 | `figure.py` | overview figure |
 | `dashboard.py` | data for the page in `docs/` |
 | `__main__.py` | the `s1-counts` command |
-
-## Results (land without Antarctica, 134.8 million km²)
-
-| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
-|---|---|---|---|---|---|---|
-| Catalogue items | 334,578 | 328,632 | 191,783 | 188,971 | 176,090 | 307,422 |
-| Satellites | S1A, S1B | S1A, S1B | S1A | S1A | S1A | S1A, S1C |
-| No S1 (% of land) | 0.2 | 0.3 | 23.8 | 24.5 | 24.0 | 0.6 |
-| Ascending only (%) | 18.7 | 19.9 | 20.2 | 20.1 | 20.1 | 19.1 |
-| Descending only (%) | 32.8 | 32.8 | 23.7 | 23.9 | 23.7 | 31.7 |
-| Both directions (%) | 48.3 | 47.0 | 32.3 | 31.5 | 32.1 | 48.6 |
-| Mean dates per year | 64.6 | 64.2 | 36.7 | 36.4 | 33.8 | 59.6 |
-
-Share of land with no S1 in 2023, by region: Russia 74 %, Oceania 30 %, Africa
-26 %, South America 17 %, North America 12 %, Asia 12 %, Europe without Russia
-0 %. The largest areas are in Russia, Canada, Australia, Sudan, Kazakhstan,
-Libya, Algeria, Angola and Mongolia.
-
-## Checks
-
-- **Against independent per-country maps of South America (2024):** 98.8 % of
-  land pixels are identical and the mean difference is 0.03 dates. The rest
-  sit on swath edges, where the two grids are offset by a fraction of a pixel.
-- **Band by band** (total, ascending, descending, S1A, S1B) for one Amazon
-  tile against an earlier Brazil 2020 map: 99.3–99.9 % identical.
-- **Date line:** counts are continuous across 180° in Chukotka and Fiji.
 
 ## Limits
 

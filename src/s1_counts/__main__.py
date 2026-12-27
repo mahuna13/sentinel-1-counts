@@ -5,7 +5,7 @@ import argparse
 import os
 import time
 
-YEARS = tuple(range(2020, 2026))
+YEARS = tuple(range(2017, 2026))
 WORKERS = min(32, os.cpu_count() or 1)
 
 
@@ -47,7 +47,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="s1-counts", description="Worldwide Sentinel-1 acquisition counts per year.")
     sub = ap.add_subparsers(dest="command", required=True)
     b = sub.add_parser("build", help="search the catalogue, write count maps and summary tables")
-    b.add_argument("--years", type=int, nargs="+", default=list(YEARS), help="default: 2020 to 2025")
+    b.add_argument("--years", type=int, nargs="+", default=list(YEARS), help="default: 2017 to 2025")
     b.add_argument("--workers", type=int, default=WORKERS, help=f"parallel tiles (default {WORKERS})")
     b.add_argument("--force", action="store_true", help="rebuild count maps that already exist")
     sub.add_parser("figure", help="draw results/overview.png from the count maps")

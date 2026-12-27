@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sentinel-1 coverage per year, 2020–2025</title>
-<meta name="description" content="How many Sentinel-1 dates cover each place in a year, 2020 to 2025, counted from catalogue footprints.">
+<title>Sentinel-1 coverage per year</title>
+<meta name="description" content="How many Sentinel-1 dates cover each place in each year since 2017, counted from catalogue footprints.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
@@ -29,7 +29,8 @@
   .controls { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 20px 0 10px; }
   .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .group > span, label { color: var(--text-2); font-size: 13px; }
-  .seg-buttons { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  label.check { color: var(--text); font-size: 15px; gap: 6px; cursor: pointer; }
+  .seg-buttons { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   button { font: inherit; color: var(--text); background: var(--surface); border: 0; padding: 5px 11px; cursor: pointer; }
   .seg-buttons button + button { border-left: 1px solid var(--line); }
   button:hover { background: var(--wash); }
@@ -98,7 +99,7 @@
 <body>
 <main>
   <header>
-    <h1>Sentinel-1 coverage per year, 2020–2025</h1>
+    <h1>Sentinel-1 coverage per year<span id="range"></span></h1>
     <p class="lede">How many Sentinel-1 dates cover each place in a year, counted from the footprints of
       every scene in the Microsoft Planetary Computer catalogue. Sentinel-1B failed in December 2021 and
       Sentinel-1C started in 2025; in the three years between, about a quarter of the land has no scene at all.</p>
@@ -108,6 +109,7 @@
     <div class="group"><span>Year</span><div class="seg-buttons" id="years"></div>
       <button id="play" type="button" aria-pressed="false">Play</button></div>
     <div class="group"><span>Show</span><div class="seg-buttons" id="bands"></div></div>
+    <label class="group check"><input type="checkbox" id="sea"> Scenes over sea</label>
   </div>
   <div id="map" class="loading" aria-label="Map of Sentinel-1 dates per year"></div>
   <p class="note" id="caption">Loading…</p>
@@ -135,8 +137,8 @@
 
   <section>
     <h2>All years at a glance</h2>
-    <figure><img src="data/overview.png" loading="lazy" width="2700" height="2706"
-      alt="Maps of Sentinel-1 dates per year for 2020 to 2025: all dates, ascending and descending."></figure>
+    <figure><img src="data/overview.png" loading="lazy"
+      alt="Maps of Sentinel-1 dates per year, one row per year: all dates, ascending and descending."></figure>
   </section>
 
   <footer>
@@ -145,7 +147,7 @@
       <li>One date is one day and orbit direction on which a scene's outline covers the place, so
         all dates = ascending + descending.</li>
       <li>The map samples the count every 10 km or so. The full maps are 0.01° GeoTIFFs with a band per
-        satellite; the <a href="https://github.com/mahuna13/sentinel-1-counts">code</a> rebuilds them in about ten minutes.</li>
+        satellite; the <a href="https://github.com/mahuna13/sentinel-1-counts">code</a> rebuilds them in about fifteen minutes.</li>
       <li>The counts show what this catalogue holds, in the standard land mode (IW) only. Other archives may
         differ, and areas imaged only in the wide-swath mode, mostly polar, show as zero.</li>
     </ul>
@@ -191,7 +193,7 @@ const num = (v, d = 0) => v.toLocaleString("en-GB", { minimumFractionDigits: d, 
 
 let stats, N, places = {}, byCode = {};
 let codes = null, counts = null, canvas, ctx, map, readout, hover = null;
-const state = { year: null, band: "total", place: "World", sort: 2, desc: true, timer: null, token: 0 };
+const state = { year: null, band: "total", sea: false, place: "World", sort: 2, desc: true, timer: null, token: 0 };
 
 // ---------------------------------------------------------------- data
 async function pixels(url) {
@@ -219,12 +221,13 @@ function draw() {
   if (!counts || !codes) return;
   const lut = new Uint32Array(62);
   for (let v = 1; v < 62; v++) lut[v] = rgba(BINS.find(b => v <= b.upTo).color);
-  const none = rgba(BINS[0].color), band = state.band;
+  const none = rgba(BINS[0].color), band = state.band, sea = state.sea;
   const img = ctx.createImageData(N, N), out = new Uint32Array(img.data.buffer);
   for (let i = 0, j = 0; i < N * N; i++, j += 4) {
     const a = ascAt(j), d = descAt(j);
     const v = band === "total" ? a + d : band === "ascending" ? a : d;
-    out[i] = v ? lut[v > 61 ? 61 : v] : codes[i] ? none : 0;      // sea with no date stays clear
+    const c = v ? lut[v > 61 ? 61 : v] : none;
+    out[i] = codes[i] ? c : sea && v ? c : 0;      // sea: clear, or the scenes that cover it when asked for
   }
   ctx.putImageData(img, 0, 0);
 }
@@ -340,12 +343,17 @@ function buttons(host, items, current, pick) {
 function setYear(year) {
   state.year = year;
   buttons($("years"), stats.years.map(y => [y, String(y)]), year, y => { stop(); setYear(y); });
-  const sats = stats.satellites[year].join(" and ");
-  $("caption").textContent = `${year}: ${num(stats.items[year])} scenes in the catalogue, from ${sats}. ` +
-    "Colours show dates in the year at the centre of each 10 km pixel; sea is coloured only where scenes cover it.";
+  caption();
   loadYear(year).catch(e => { $("caption").textContent = "Could not load the map data: " + e.message; });
   drawStats();
   drawTable();
+}
+
+function caption() {
+  const year = state.year, sats = stats.satellites[year].join(" and ");
+  $("caption").textContent = `${year}: ${num(stats.items[year])} scenes in the catalogue, from ${sats}. ` +
+    "Colours show dates in the year at the centre of each 10 km pixel, " +
+    (state.sea ? "on land and wherever scenes reach over the sea." : "on land only; scenes also reach over the sea.");
 }
 
 function setBand(band) {
@@ -472,6 +480,9 @@ function drawTable() {
 async function start() {
   stats = await (await fetch("data/stats.json")).json();
   N = stats.size;
+  const range = `${stats.years[0]}–${stats.years[stats.years.length - 1]}`;
+  $("range").textContent = ", " + range;
+  document.title += ", " + range;
   for (const p of stats.places) {
     places[p.id] = p;
     if (p.code) byCode[p.code] = p;
@@ -486,6 +497,7 @@ async function start() {
   select.onchange = () => setPlace(select.value);
   $("find").oninput = drawTable;
   $("play").onclick = play;
+  $("sea").onchange = e => { state.sea = e.target.checked; draw(); caption(); };
   document.addEventListener("keydown", e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest("#map")) return;   // the map pans with the arrows
     if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
