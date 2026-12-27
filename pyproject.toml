@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s1-counts"
+version = "0.1.0"
+description = "Worldwide Sentinel-1 acquisition counts per year (total, ascending, descending, per satellite) from catalogue footprints"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "pandas",
+  "pyarrow",
+  "geopandas",
+  "shapely>=2",
+  "rasterio",
+  "joblib",
+  "pystac-client",
+  "matplotlib",
+]
+
+[project.scripts]
+s1-counts = "s1_counts.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
