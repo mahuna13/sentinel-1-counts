@@ -35,9 +35,9 @@ def select(tab: pd.DataFrame, countries=(), continent: str | None = None) -> pd.
     return tab[hit]
 
 
-def extract(out: Path, years, countries=(), continent: str | None = None, bbox=None, bands=None,
+def extract(sensor: str, out: Path, years, countries=(), continent: str | None = None, bbox=None, bands=None,
             clip: bool = True) -> None:
-    """Write ``out/s1_counts_YYYY.tif`` for the region.
+    """Write ``out/<sensor>_counts_YYYY.tif`` for the region.
 
     The window is the bounding box of the chosen countries, or ``bbox`` (lon_min,
     lat_min, lon_max, lat_max) alone, or the part of the countries inside ``bbox``.
@@ -64,12 +64,12 @@ def extract(out: Path, years, countries=(), continent: str | None = None, bbox=N
     inside = inside[window.toslices()]
     out.mkdir(parents=True, exist_ok=True)
     for year in years:
-        with rasterio.open(count_map(year)) as src:
+        with rasterio.open(count_map(sensor, year)) as src:
             names = bands or src.descriptions
             a = src.read([src.descriptions.index(b) + 1 for b in names], window=window)
             tags = src.tags()
         if clip:
             a[:, ~inside] = 0
-        path = out / f"s1_counts_{year}.tif"
+        path = out / count_map(sensor, year).name
         write_tif(path, a, names, tags, window_transform(window, TRANSFORM))
         print(f"  {path} {a.shape[2]} x {a.shape[1]} pixels, bands {', '.join(names)}", flush=True)

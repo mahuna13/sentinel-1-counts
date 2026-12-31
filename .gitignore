@@ -1,5 +1,5 @@
 __pycache__/
 *.egg-info/
 
-# Rebuilt by `s1-counts build` (about 0.8 GB): item lists, count maps, country codes
+# Rebuilt by `s1-counts build` (0.8 GB for Sentinel-1, 6 GB for Sentinel-2): item lists, count maps, country codes
 /data/

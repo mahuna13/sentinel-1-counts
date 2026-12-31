@@ -15,9 +15,9 @@ from rasterio.features import rasterize
 
 from s1_counts.counts import HEIGHT, RES, TRANSFORM, WIDTH, write_tif
 from s1_counts.paths import DATA
+from s1_counts.sensors import Sensor
 
 BOUNDARIES_URL = "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip"
-CLASSES = ("none", "asc_only", "desc_only", "both")
 
 
 def country_raster() -> tuple[np.ndarray, pd.DataFrame]:
@@ -37,14 +37,15 @@ def country_raster() -> tuple[np.ndarray, pd.DataFrame]:
     return a, tab
 
 
-def by_country(a: np.ndarray, codes: np.ndarray, tab: pd.DataFrame, year: int) -> pd.DataFrame:
-    """One row per country: land area, share of land in each coverage class, mean dates.
+def by_country(a: np.ndarray, names, sensor: Sensor, codes: np.ndarray, tab: pd.DataFrame, year: int) -> pd.DataFrame:
+    """One row per country: land area, share of land in each of the sensor's classes, mean dates.
 
-    ``a`` holds the bands total, ascending, descending first."""
+    ``a`` holds the bands ``names``."""
     n = int(tab.code.max()) + 1
-    acc = {k: np.zeros(n) for k in ("area", *CLASSES, "sum_total", "sum_asc", "sum_desc")}
+    acc: dict[str, np.ndarray] = {}
     lat = 90 - RES * (np.arange(HEIGHT) + 0.5)
     km2 = (RES * 111.32) ** 2 * np.cos(np.deg2rad(lat))
+    used = sensor.bands(())
     step = 1000
     for r0 in range(0, HEIGHT, step):
         c = codes[r0:r0 + step]
@@ -52,24 +53,25 @@ def by_country(a: np.ndarray, codes: np.ndarray, tab: pd.DataFrame, year: int) -
         if not land.any():
             continue
         w = np.broadcast_to(km2[r0:r0 + step, None], c.shape)[land]
-        total, asc, desc = (a[i, r0:r0 + step][land] for i in range(3))
-        for k, v in (("area", 1.0), ("none", total == 0), ("asc_only", (asc > 0) & (desc == 0)),
-                     ("desc_only", (desc > 0) & (asc == 0)), ("both", (asc > 0) & (desc > 0)),
-                     ("sum_total", total), ("sum_asc", asc), ("sum_desc", desc)):
-            acc[k] += np.bincount(c[land], weights=w * v, minlength=n)
+        band = {k: a[names.index(k), r0:r0 + step][land] for k in used}
+        values = dict(area=1.0, **sensor.classes(band), **{f"sum_{k}": band[v] for k, v in sensor.means.items()})
+        for k, v in values.items():
+            acc[k] = acc.get(k, 0) + np.bincount(c[land], weights=w * v, minlength=n)
     s = pd.DataFrame(acc).iloc[1:].reset_index(drop=True)
     out = tab[["adm0_a3", "name", "continent"]].copy()
     out.insert(0, "year", year)
     out["land_km2"] = s.area
-    for k in CLASSES:
-        out[f"share_{k}"] = s[k] / s.area
-    for k in ("total", "asc", "desc"):
-        out[f"mean_{k}"] = s[f"sum_{k}"] / s.area
-    out["asc_share_of_dates"] = s.sum_asc / (s.sum_asc + s.sum_desc)
+    for k in s.columns.drop("area"):
+        if k.startswith("sum_"):
+            out[k.replace("sum_", "mean_")] = s[k] / s.area
+        else:
+            out[f"share_{k}"] = s[k] / s.area
+    column, top, bottom = sensor.ratio
+    out[column] = s[f"sum_{top}"] / sum(s[f"sum_{k}"] for k in bottom)
     return out[out.land_km2 > 0]
 
 
-def by_region(countries: pd.DataFrame) -> pd.DataFrame:
+def by_region(countries: pd.DataFrame, sensor: Sensor) -> pd.DataFrame:
     """The same statistics for the world and per continent, per year.
 
     Antarctica is left out. Natural Earth files all of Russia under Europe; it
@@ -77,11 +79,12 @@ def by_region(countries: pd.DataFrame) -> pd.DataFrame:
     d = countries[countries.adm0_a3 != "ATA"].copy()
     d.loc[d.adm0_a3 == "RUS", "continent"] = "Russia"
     cols = [c for c in d.columns if c.startswith(("share_", "mean_"))]
+    column, top, bottom = sensor.ratio
     groups = [((y, "World"), g) for y, g in d.groupby("year")] + list(d.groupby(["year", "continent"]))
     rows = []
     for (year, region), g in groups:
         w = g.land_km2
         r = dict(year=year, region=region, land_km2=w.sum(), **{c: (g[c] * w).sum() / w.sum() for c in cols})
-        r["asc_share_of_dates"] = r["mean_asc"] / (r["mean_asc"] + r["mean_desc"])
+        r[column] = r[f"mean_{top}"] / sum(r[f"mean_{k}"] for k in bottom)
         rows.append(r)
     return pd.DataFrame(rows).sort_values(["region", "year"]).reset_index(drop=True)
