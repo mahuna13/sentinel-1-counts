@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sentinel-1 coverage per year</title>
-<meta name="description" content="How many Sentinel-1 dates cover each place in each year since 2017, counted from catalogue footprints.">
+<title>Sentinel-1 and Sentinel-2 coverage per year</title>
+<meta name="description" content="How many Sentinel-1 and Sentinel-2 dates cover each place in each year, counted from catalogue footprints.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
@@ -12,7 +12,6 @@
     color-scheme: light;
     --surface: #ffffff; --wash: #f5f5f4; --line: #e2e2e0;
     --text: #191919; --text-2: #666666;
-    --none: #f47230; --asc: #00b894; --desc: #f2a600; --both: #257de0;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--surface); color: var(--text);
@@ -99,19 +98,18 @@
 <body>
 <main>
   <header>
-    <h1>Sentinel-1 coverage per year<span id="range"></span></h1>
-    <p class="lede">How many Sentinel-1 dates cover each place in a year, counted from the footprints of
-      every scene in the Microsoft Planetary Computer catalogue. Sentinel-1B failed in December 2021 and
-      Sentinel-1C started in 2025; in the three years between, about a quarter of the land has no scene at all.</p>
+    <h1 id="title">Sentinel-1 and Sentinel-2 coverage per year</h1>
+    <p class="lede" id="lede"></p>
   </header>
 
   <div class="controls">
+    <div class="group"><span>Sensor</span><div class="seg-buttons" id="sensors"></div></div>
     <div class="group"><span>Year</span><div class="seg-buttons" id="years"></div>
       <button id="play" type="button" aria-pressed="false">Play</button></div>
     <div class="group"><span>Show</span><div class="seg-buttons" id="bands"></div></div>
     <label class="group check"><input type="checkbox" id="sea"> Scenes over sea</label>
   </div>
-  <div id="map" class="loading" aria-label="Map of Sentinel-1 dates per year"></div>
+  <div id="map" class="loading"></div>
   <p class="note" id="caption">Loading…</p>
 
   <section>
@@ -122,8 +120,7 @@
     <div class="tiles" id="tiles"></div>
     <div class="key" id="key"></div>
     <div id="bars"></div>
-    <p class="note">Share of the land area with no Sentinel-1 date in the year, with dates from one orbit
-      direction only, or from both. Antarctica is left out of the world and regional figures.</p>
+    <p class="note" id="class-note"></p>
   </section>
 
   <section>
@@ -137,24 +134,13 @@
 
   <section>
     <h2>All years at a glance</h2>
-    <figure><img src="data/overview.png" loading="lazy"
-      alt="Maps of Sentinel-1 dates per year, one row per year: all dates, ascending and descending."></figure>
+    <figure><img id="overview" loading="lazy" alt=""></figure>
   </section>
 
   <footer>
     <strong>How to read it</strong>
-    <ul>
-      <li>One date is one day and orbit direction on which a scene's outline covers the place, so
-        all dates = ascending + descending.</li>
-      <li>The map samples the count every 10 km or so. The full maps are 0.01° GeoTIFFs with a band per
-        satellite; the <a href="https://github.com/mahuna13/sentinel-1-counts">code</a> rebuilds them in about fifteen minutes.</li>
-      <li>The counts show what this catalogue holds, in the standard land mode (IW) only. Other archives may
-        differ, and areas imaged only in the wide-swath mode, mostly polar, show as zero.</li>
-    </ul>
-    Scene footprints: Copernicus Sentinel-1, from the Microsoft Planetary Computer <code>sentinel-1-rtc</code>
-    collection. Countries: Natural Earth.
-    Tables: <a href="https://github.com/mahuna13/sentinel-1-counts/blob/main/results/by_country.csv">by country</a>,
-    <a href="https://github.com/mahuna13/sentinel-1-counts/blob/main/results/by_region.csv">by region</a>.
+    <ul id="how"></ul>
+    <span id="source"></span>
   </footer>
 </main>
 <div id="tip" class="panel" role="status"></div>
@@ -163,37 +149,96 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 "use strict";
-// Coverage classes of the tables, in stack order (colours checked for colour-blind separation in this order).
-const CLASSES = [
-  { label: "No S1", color: "#f47230", ink: "#191919" },
-  { label: "Ascending only", color: "#00b894", ink: "#191919" },
-  { label: "Descending only", color: "#f2a600", ink: "#191919" },
-  { label: "Both directions", color: "#257de0", ink: "#ffffff" },
+const REPO = "https://github.com/mahuna13/sentinel-1-counts";
+// Map classes of a layer: dates per year. One blue ramp; land with none gets its own colour.
+const RAMP = ["#84b9f3", "#338ced", "#1b64be", "#0e3d7e"], NONE = "#f6b68f";
+const bins = (none, [a, b, c]) => [
+  { upTo: 0, label: none, color: NONE },
+  { upTo: a, label: `1–${a} dates`, color: RAMP[0] },
+  { upTo: b, label: `${a + 1}–${b} dates`, color: RAMP[1] },
+  { upTo: c, label: `${b + 1}–${c} dates`, color: RAMP[2] },
+  { upTo: Infinity, label: `> ${c} dates`, color: RAMP[3] },
 ];
-// Map classes: dates per year. One blue ramp; land with no date gets its own colour.
-const BINS = [
-  { upTo: 0, label: "No S1 (land)", color: "#f6b68f" },
-  { upTo: 15, label: "1–15 dates", color: "#84b9f3" },
-  { upTo: 30, label: "16–30 dates", color: "#338ced" },
-  { upTo: 60, label: "31–60 dates", color: "#1b64be" },
-  { upTo: Infinity, label: "> 60 dates", color: "#0e3d7e" },
-];
-const BANDS = [["total", "All dates"], ["ascending", "Ascending"], ["descending", "Descending"]];
-const COLUMNS = [
-  ["Country", p => p.name], ["Land, 1000 km²", p => p.land_km2 / 1000],
-  ["No S1, 1000 km²", (p, y) => p.years[y][0] * p.land_km2 / 1000], ["No S1", (p, y) => p.years[y][0]], ["Ascending only", (p, y) => p.years[y][1]],
-  ["Descending only", (p, y) => p.years[y][2]], ["Both", (p, y) => p.years[y][3]],
-  ["Mean dates", (p, y) => p.years[y][4]],
-];
+// Fill and ink of the four land classes of the tables, in stack order (checked for colour-blind separation in this order).
+const FILL = [["#f47230", "#191919"], ["#00b894", "#191919"], ["#f2a600", "#191919"], ["#257de0", "#ffffff"]];
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const pct = v => (100 * v).toFixed(1) + "%";
 const num = (v, d = 0) => v.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const list = names => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
+const col = k => (p, y) => p.years[y][k];
+const area = (...ks) => (p, y) => ks.reduce((s, k) => s + p.years[y][k], 0) * p.land_km2 / 1000;
+const PLACE = [["Country", p => p.name, "name"], ["Land, 1000 km²", p => p.land_km2 / 1000, "area"]];
 
-let stats, N, places = {}, byCode = {};
-let codes = null, counts = null, canvas, ctx, map, readout, hover = null;
-const state = { year: null, band: "total", sea: false, place: "World", sort: 2, desc: true, timer: null, token: 0 };
+// What differs between the sensors. A year's image packs two counts, a and b; a layer shows a, b or their sum.
+// tiles and columns read a place's row of data/<sensor>/stats.json: the land shares of the classes, then the means.
+const SENSORS = {
+  s1: {
+    name: "Sentinel-1",
+    lede: "How many Sentinel-1 dates cover each place in a year, counted from the footprints of every scene in the " +
+      "Microsoft Planetary Computer catalogue. Sentinel-1B failed in December 2021 and Sentinel-1C started in 2025; " +
+      "in the three years between, about a quarter of the land has no scene at all.",
+    layers: [                                   // a = ascending, b = descending
+      { key: "total", label: "All dates", noun: "dates", of: "sum", bins: bins("No S1 (land)", [15, 30, 60]) },
+      { key: "ascending", label: "Ascending", noun: "ascending dates", of: "a", bins: bins("No S1 (land)", [15, 30, 60]) },
+      { key: "descending", label: "Descending", noun: "descending dates", of: "b", bins: bins("No S1 (land)", [15, 30, 60]) },
+    ],
+    classes: ["No S1", "Ascending only", "Descending only", "Both directions"],
+    classNote: "Share of the land area with no Sentinel-1 date in the year, with dates from one orbit direction only, or from both.",
+    tiles: (v, p, y) => [
+      ["Land with no S1", pct(v[0]), `${num(v[0] * p.land_km2 / 1e6, 2)} of ${num(p.land_km2 / 1e6, 2)} million km²`],
+      ["One direction only", pct(v[1] + v[2]), `ascending ${pct(v[1])}, descending ${pct(v[2])}`],
+      ["Both directions", pct(v[3]), "ascending and descending"],
+      ["Mean dates in " + y, num(v[4], 1), `ascending ${num(v[5], 1)}, descending ${num(v[6], 1)}`],
+    ],
+    columns: [...PLACE, ["No S1, 1000 km²", area(0), "area"], ["No S1", col(0), "share"],
+      ["Ascending only", col(1), "share"], ["Descending only", col(2), "share"], ["Both", col(3), "share"],
+      ["Mean dates", col(4), "mean"]],
+    how: [
+      "One date is one day and orbit direction on which a scene's outline covers the place, so all dates = ascending + descending.",
+      `The map samples the count every 10 km or so. The full maps are 0.01° GeoTIFFs with a band per satellite; the <a href="${REPO}">code</a> rebuilds them in about fifteen minutes.`,
+      "The counts show what this catalogue holds, in the standard land mode (IW) only. Other archives may differ, and areas imaged only in the wide-swath mode, mostly polar, show as zero.",
+    ],
+    source: "Copernicus Sentinel-1, from the Microsoft Planetary Computer <code>sentinel-1-rtc</code> collection",
+    figure: "Maps of Sentinel-1 dates per year, one row per year: all dates, ascending and descending.",
+  },
+  s2: {
+    name: "Sentinel-2",
+    lede: "How many Sentinel-2 dates cover each place in a year, and on how many of them the scene was nearly free of " +
+      "cloud, counted from the footprints and cloud cover of every scene in the Microsoft Planetary Computer catalogue.",
+    layers: [                                   // a = all dates, b = low-cloud dates
+      { key: "total", label: "All dates", noun: "dates", of: "a", bins: bins("No S2 (land)", [50, 110, 180]) },
+      { key: "low_cloud", label: "Low-cloud dates", noun: "low-cloud dates", of: "b", bins: bins("No low-cloud date (land)", [5, 11, 35]) },
+    ],
+    classes: ["No S2", "No low-cloud date", "1–11 low-cloud dates", "12 or more low-cloud dates"],
+    classNote: "Share of the land area with no Sentinel-2 date in the year, with dates but none of them low-cloud, and " +
+      "with fewer or more than one low-cloud date a month on average. Low-cloud means under 20% cloud over the scene's 110 km tile.",
+    tiles: (v, p, y) => [
+      ["Land with no S2", pct(v[0]), `${num(v[0] * p.land_km2 / 1e6, 2)} of ${num(p.land_km2 / 1e6, 2)} million km²`],
+      ["No low-cloud date", pct(v[1]), "imaged, but never under 20% cloud"],
+      ["12 or more low-cloud dates", pct(v[3]), `1 to 11 low-cloud dates: ${pct(v[2])}`],
+      ["Mean dates in " + y, num(v[4], 1), `low-cloud ${num(v[5], 1)}`],
+    ],
+    columns: [...PLACE, ["Under 12 low-cloud, 1000 km²", area(0, 1, 2), "area"], ["No S2", col(0), "share"],
+      ["No low-cloud date", col(1), "share"], ["1–11 low-cloud", col(2), "share"], ["12 or more", col(3), "share"],
+      ["Mean dates", col(4), "mean"], ["Mean low-cloud dates", col(5), "mean"]],
+    how: [
+      "One date is one day on which a scene's outline covers the place. Overlapping tiles and reprocessed copies of a scene count once.",
+      "A low-cloud date is a date with a scene whose whole 110 km tile is under 20% cloud in the catalogue. It is a guide to how often the ground was seen, not a cloud mask: the place itself can be cloudy on such a date, or clear on another.",
+      `The map samples the count every 10 km or so. The full maps are 0.01° GeoTIFFs with a band per satellite; the <a href="${REPO}">code</a> rebuilds them in about two hours.`,
+      "The counts show what this catalogue holds. It has no scenes on eleven days of 2018, 2019 and 2024, and none along the 180° meridian in Chukotka in 2018, 2020 and 2021. Other archives may differ.",
+    ],
+    source: "Copernicus Sentinel-2, from the Microsoft Planetary Computer <code>sentinel-2-l2a</code> collection",
+    figure: "Maps of Sentinel-2 dates per year, one row per year: all dates and low-cloud dates.",
+  },
+};
+
+const loaded = {};                // stats.json per sensor
+let S, stats, N, places = {}, byCode = {};
+let codes = null, counts = null, canvas, ctx, map, readout, legend, hover = null;
+const state = { sensor: null, year: null, band: "total", sea: false, place: "World", sort: 2, desc: true, timer: null, token: 0 };
+const layer = () => S.layers.find(l => l.key === state.band);
 
 // ---------------------------------------------------------------- data
 async function pixels(url) {
@@ -208,9 +253,10 @@ async function pixels(url) {
   return x.getImageData(0, 0, N, N).data;
 }
 
-// Counts are packed as R = ascending low byte, G = descending low byte, B = the two high nibbles.
-const ascAt = j => counts[j] | (counts[j + 2] >> 4) << 8;
-const descAt = j => counts[j + 1] | (counts[j + 2] & 15) << 8;
+// The two counts are packed as R = low byte of a, G = low byte of b, B = the two high nibbles.
+const aAt = j => counts[j] | (counts[j + 2] >> 4) << 8;
+const bAt = j => counts[j + 1] | (counts[j + 2] & 15) << 8;
+const shown = (of, a, b) => of === "sum" ? a + b : of === "a" ? a : b;
 
 function rgba(hex) {            // "#rrggbb" -> little-endian 0xAABBGGRR
   const v = parseInt(hex.slice(1), 16);
@@ -219,14 +265,14 @@ function rgba(hex) {            // "#rrggbb" -> little-endian 0xAABBGGRR
 
 function draw() {
   if (!counts || !codes) return;
-  const lut = new Uint32Array(62);
-  for (let v = 1; v < 62; v++) lut[v] = rgba(BINS.find(b => v <= b.upTo).color);
-  const none = rgba(BINS[0].color), band = state.band, sea = state.sea;
+  const { of, bins } = layer(), top = bins[bins.length - 2].upTo + 1;
+  const lut = new Uint32Array(top + 1);
+  for (let v = 1; v <= top; v++) lut[v] = rgba(bins.find(b => v <= b.upTo).color);
+  const none = rgba(bins[0].color), sea = state.sea;
   const img = ctx.createImageData(N, N), out = new Uint32Array(img.data.buffer);
   for (let i = 0, j = 0; i < N * N; i++, j += 4) {
-    const a = ascAt(j), d = descAt(j);
-    const v = band === "total" ? a + d : band === "ascending" ? a : d;
-    const c = v ? lut[v > 61 ? 61 : v] : none;
+    const v = shown(of, aAt(j), bAt(j));
+    const c = v ? lut[v > top ? top : v] : none;
     out[i] = codes[i] ? c : sea && v ? c : 0;      // sea: clear, or the scenes that cover it when asked for
   }
   ctx.putImageData(img, 0, 0);
@@ -235,7 +281,7 @@ function draw() {
 async function loadYear(year) {
   const token = ++state.token;
   $("map").classList.add("loading");
-  const data = await pixels(`data/counts_${year}.png`);
+  const data = await pixels(`data/${state.sensor}/counts_${year}.png`);
   if (token !== state.token) return;          // a later choice won
   counts = data;
   draw();
@@ -251,7 +297,7 @@ function sample(latlng) {
   const x = Math.floor((lng + 180) / 360 * N);
   const y = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N);
   const i = y * N + x;
-  return { asc: ascAt(4 * i), desc: descAt(4 * i), place: byCode[codes[i]] };
+  return { a: aAt(4 * i), b: bAt(4 * i), place: byCode[codes[i]] };
 }
 
 function showReadout() {
@@ -262,18 +308,27 @@ function showReadout() {
   const lon = Math.abs(hover.lng).toFixed(2) + "°" + (hover.lng < 0 ? "W" : "E");
   readout.append(el("div", "place", v.place ? v.place.name : "Sea"), el("div", "where", `${lat} ${lon} · ${state.year}`));
   const t = el("table");
-  for (const [key, label, value] of [["total", "All dates", v.asc + v.desc], ["ascending", "Ascending", v.asc], ["descending", "Descending", v.desc]]) {
-    const r = el("tr", key === state.band ? "on" : "");
-    r.append(el("td", "", label), el("td", "", String(value)));
+  for (const l of S.layers) {
+    const r = el("tr", l.key === state.band ? "on" : "");
+    r.append(el("td", "", l.label), el("td", "", String(shown(l.of, v.a, v.b))));
     t.append(r);
   }
   readout.append(t);
 }
 
+function showLegend() {
+  legend.replaceChildren(...layer().bins.map(b => {
+    const row = el("div", "legend-row"), sw = el("span", "swatch");
+    sw.style.background = b.color;
+    row.append(sw, el("span", "", b.label));
+    return row;
+  }));
+}
+
 function makeMap(borders) {
   map = L.map("map", { minZoom: 1, maxZoom: 7, zoomSnap: 0.25, maxBounds: [[-85.06, -200], [85.06, 200]], maxBoundsViscosity: 0.8 });
   map.fitBounds([[-52, -180], [80, 180]]);
-  map.attributionControl.addAttribution("Sentinel-1 footprints · Natural Earth");
+  map.attributionControl.addAttribution("Copernicus Sentinel footprints · Natural Earth");
   for (const [name, z] of [["counts", 350], ["borders", 360]]) {   // no basemap: land is always coloured
     const pane = map.createPane(name);
     pane.style.zIndex = z;
@@ -300,23 +355,12 @@ function makeMap(borders) {
   L.geoJSON(borders, { renderer: L.canvas({ pane: "borders" }), interactive: false,
                        style: { color: "#191919", weight: 0.6, opacity: 0.45, fill: false } }).addTo(map);
 
-  const legend = L.control({ position: "bottomleft" });
-  legend.onAdd = () => {
-    const box = el("div", "panel");
-    for (const b of BINS) {
-      const row = el("div", "legend-row");
-      const sw = el("span", "swatch");
-      sw.style.background = b.color;
-      row.append(sw, el("span", "", b.label));
-      box.append(row);
-    }
-    return box;
-  };
-  legend.addTo(map);
+  const key = L.control({ position: "bottomleft" });
+  key.onAdd = () => (legend = el("div", "panel"));
+  key.addTo(map);
   const info = L.control({ position: "topright" });
   info.onAdd = () => (readout = el("div", "panel readout"));
   info.addTo(map);
-  showReadout();
 
   map.on("mousemove", e => { hover = e.latlng; showReadout(); });
   map.on("mouseout", () => { hover = null; showReadout(); });
@@ -340,6 +384,57 @@ function buttons(host, items, current, pick) {
   }
 }
 
+async function setSensor(key) {
+  stop();
+  const token = ++state.token;
+  if (!loaded[key]) loaded[key] = await (await fetch(`data/${key}/stats.json`)).json();
+  if (token !== state.token) return;          // a later choice won
+  S = SENSORS[key];
+  stats = loaded[key];
+  state.sensor = key;
+  counts = null;
+  history.replaceState(null, "", "#" + key);
+
+  places = {};
+  byCode = {};
+  for (const p of stats.places) {
+    places[p.id] = p;
+    if (p.code) byCode[p.code] = p;
+  }
+  const select = $("place");
+  select.replaceChildren();
+  for (const [kind, label] of [["region", "Regions"], ["country", "Countries"]]) {
+    const group = el("optgroup");
+    group.label = label;
+    for (const p of stats.places) if (p.kind === kind) { const o = el("option", "", p.name); o.value = p.id; group.append(o); }
+    select.append(group);
+  }
+  if (!places[state.place]) state.place = "World";
+  select.value = state.place;
+
+  const range = `${stats.years[0]}–${stats.years[stats.years.length - 1]}`;
+  $("title").textContent = `${S.name} coverage per year, ${range}`;
+  document.title = `${S.name} coverage per year, ${range}`;
+  $("lede").textContent = S.lede;
+  $("map").setAttribute("aria-label", `Map of ${S.name} dates per year`);
+  $("class-note").textContent = S.classNote + " Antarctica is left out of the world and regional figures.";
+  $("overview").src = `data/${key}/overview.png`;
+  $("overview").alt = S.figure;
+  $("how").replaceChildren(...S.how.map(html => { const li = el("li"); li.innerHTML = html; return li; }));
+  $("source").innerHTML = `Scene footprints: ${S.source}. Countries: Natural Earth. Tables: ` +
+    `<a href="${REPO}/blob/main/results/${key}/by_country.csv">by country</a>, ` +
+    `<a href="${REPO}/blob/main/results/${key}/by_region.csv">by region</a>.`;
+
+  state.band = S.layers[0].key;
+  state.sort = 2;
+  state.desc = true;
+  buttons($("sensors"), Object.entries(SENSORS).map(([k, s]) => [k, s.name]), key, setSensor);
+  buttons($("bands"), S.layers.map(l => [l.key, l.label]), state.band, setBand);
+  showLegend();
+  const years = stats.years, wanted = state.year || 2023;       // keep the year, or the nearest one this sensor has
+  setYear(years.reduce((best, y) => Math.abs(y - wanted) < Math.abs(best - wanted) ? y : best));
+}
+
 function setYear(year) {
   state.year = year;
   buttons($("years"), stats.years.map(y => [y, String(y)]), year, y => { stop(); setYear(y); });
@@ -350,15 +445,17 @@ function setYear(year) {
 }
 
 function caption() {
-  const year = state.year, sats = stats.satellites[year].join(" and ");
-  $("caption").textContent = `${year}: ${num(stats.items[year])} scenes in the catalogue, from ${sats}. ` +
-    "Colours show dates in the year at the centre of each 10 km pixel, " +
+  const year = state.year;
+  $("caption").textContent = `${year}: ${num(stats.items[year])} scenes in the catalogue, from ${list(stats.satellites[year])}. ` +
+    `Colours show ${layer().noun} in the year at the centre of each 10 km pixel, ` +
     (state.sea ? "on land and wherever scenes reach over the sea." : "on land only; scenes also reach over the sea.");
 }
 
 function setBand(band) {
   state.band = band;
-  buttons($("bands"), BANDS, band, setBand);
+  buttons($("bands"), S.layers.map(l => [l.key, l.label]), band, setBand);
+  showLegend();
+  caption();
   draw();
   showReadout();
 }
@@ -405,41 +502,36 @@ function tip(node, build) {
 function drawStats() {
   const p = places[state.place], y = state.year, v = p.years[y];
   $("stats-title").textContent = `Land by coverage: ${p.name}`;
-  const tiles = [
-    ["Land with no S1", v ? pct(v[0]) : "–", v ? `${num(v[0] * p.land_km2 / 1e6, 2)} of ${num(p.land_km2 / 1e6, 2)} million km²` : ""],
-    ["One direction only", v ? pct(v[1] + v[2]) : "–", v ? `ascending ${pct(v[1])}, descending ${pct(v[2])}` : ""],
-    ["Both directions", v ? pct(v[3]) : "–", "ascending and descending"],
-    ["Mean dates in " + y, v ? num(v[4], 1) : "–", v ? `ascending ${num(v[5], 1)}, descending ${num(v[6], 1)}` : ""],
-  ];
+  const tiles = S.tiles(v || new Array(stats.columns.length).fill(0), p, y).map(t => v ? t : [t[0], "–", ""]);
   $("tiles").replaceChildren(...tiles.map(([label, value, sub]) => {
     const t = el("div", "tile");
     t.append(el("div", "label", label), el("div", "value", value), el("div", "sub", sub));
     return t;
   }));
 
-  $("key").replaceChildren(...CLASSES.map(c => {
-    const k = el("span", "legend-row"), sw = el("span", "swatch");
-    sw.style.background = c.color;
-    k.append(sw, el("span", "", c.label));
-    return k;
+  $("key").replaceChildren(...S.classes.map((label, k) => {
+    const item = el("span", "legend-row"), sw = el("span", "swatch");
+    sw.style.background = FILL[k][0];
+    item.append(sw, el("span", "", label));
+    return item;
   }));
   $("bars").replaceChildren(...stats.years.filter(yr => p.years[yr]).map(yr => {
     const row = el("div", "bar-row" + (yr === y ? " on" : "")), bar = el("div", "bar");
     row.append(el("span", "yr", String(yr)), bar);
     row.onclick = () => { stop(); setYear(yr); };
-    CLASSES.forEach((c, k) => {
-      const share = p.years[yr][k];
+    S.classes.forEach((label, k) => {
+      const share = p.years[yr][k], [fill, ink] = FILL[k];
       if (share <= 0) return;
       const s = el("div", "seg", share >= 0.07 ? pct(share) : "");
-      s.style.cssText = `flex:${share} 1 0;background:${c.color};color:${c.ink}`;
+      s.style.cssText = `flex:${share} 1 0;background:${fill};color:${ink}`;
       s.tabIndex = 0;
-      s.setAttribute("aria-label", `${yr}, ${c.label}: ${pct(share)} of land`);
+      s.setAttribute("aria-label", `${yr}, ${label}: ${pct(share)} of land`);
       tip(s, box => {
         const head = el("div"), stroke = el("span", "stroke");
-        stroke.style.background = c.color;
+        stroke.style.background = fill;
         head.append(el("strong", "", pct(share)), document.createTextNode(" of land"));
         const name = el("div");
-        name.append(stroke, document.createTextNode(`${c.label} · ${yr}`));
+        name.append(stroke, document.createTextNode(`${label} · ${yr}`));
         box.append(head, name, el("div", "where", `${num(share * p.land_km2 / 1e6, 2)} million km² · ${p.name}`));
       });
       bar.append(s);
@@ -448,16 +540,18 @@ function drawStats() {
   }));
 }
 
+const FORMAT = { name: v => v, area: v => num(v, v > 0 && v < 10 ? 1 : 0), share: pct, mean: v => num(v, 1) };
+
 function drawTable() {
   const y = state.year, find = $("find").value.trim().toLowerCase();
   $("table-title").textContent = `Countries in ${y}`;
-  $("thead").replaceChildren(...COLUMNS.map(([label], k) => {
+  $("thead").replaceChildren(...S.columns.map(([label], k) => {
     const th = el("th", "", label + (k === state.sort ? (state.desc ? " ▾" : " ▴") : ""));
     th.setAttribute("aria-sort", k === state.sort ? (state.desc ? "descending" : "ascending") : "none");
     th.onclick = () => { state.desc = k === state.sort ? !state.desc : k > 0; state.sort = k; drawTable(); };
     return th;
   }));
-  const get = COLUMNS[state.sort][1], sign = state.desc ? -1 : 1;
+  const get = S.columns[state.sort][1], sign = state.desc ? -1 : 1;
   const rows = stats.places.filter(p => p.kind === "country" && p.years[y] && p.name.toLowerCase().includes(find))
     .sort((a, b) => {
       const u = get(a, y), v = get(b, y);
@@ -466,10 +560,7 @@ function drawTable() {
   $("tbody").replaceChildren(...rows.map(p => {
     const tr = el("tr", p.id === state.place ? "on" : "");
     tr.tabIndex = 0;
-    COLUMNS.forEach(([, f], k) => {
-      const v = f(p, y);
-      tr.append(el("td", "", k === 0 ? v : k < 3 ? num(v, v > 0 && v < 10 ? 1 : 0) : k === 7 ? num(v, 1) : pct(v)));
-    });
+    for (const [, get, format] of S.columns) tr.append(el("td", "", FORMAT[format](get(p, y))));
     tr.onclick = () => setPlace(p.id);
     tr.onkeydown = e => { if (e.key === "Enter") setPlace(p.id); };
     return tr;
@@ -478,23 +569,10 @@ function drawTable() {
 
 // ---------------------------------------------------------------- start
 async function start() {
-  stats = await (await fetch("data/stats.json")).json();
-  N = stats.size;
-  const range = `${stats.years[0]}–${stats.years[stats.years.length - 1]}`;
-  $("range").textContent = ", " + range;
-  document.title += ", " + range;
-  for (const p of stats.places) {
-    places[p.id] = p;
-    if (p.code) byCode[p.code] = p;
-  }
-  const select = $("place");
-  for (const [kind, label] of [["region", "Regions"], ["country", "Countries"]]) {
-    const group = el("optgroup");
-    group.label = label;
-    for (const p of stats.places) if (p.kind === kind) { const o = el("option", "", p.name); o.value = p.id; group.append(o); }
-    select.append(group);
-  }
-  select.onchange = () => setPlace(select.value);
+  const first = SENSORS[location.hash.slice(1)] ? location.hash.slice(1) : "s1";
+  loaded[first] = await (await fetch(`data/${first}/stats.json`)).json();
+  N = loaded[first].size;
+  $("place").onchange = e => setPlace(e.target.value);
   $("find").oninput = drawTable;
   $("play").onclick = play;
   $("sea").onchange = e => { state.sea = e.target.checked; draw(); caption(); };
@@ -504,10 +582,14 @@ async function start() {
     const k = stats.years.indexOf(state.year) + (e.key === "ArrowRight" ? 1 : -1);
     if (stats.years[k] !== undefined) { stop(); setYear(stats.years[k]); }
   });
+  addEventListener("hashchange", () => {
+    const key = location.hash.slice(1);
+    if (SENSORS[key] && key !== state.sensor) setSensor(key);
+  });
 
   makeMap(await (await fetch("data/borders.json")).json());
-  buttons($("bands"), BANDS, state.band, setBand);
-  setYear(stats.years.includes(2023) ? 2023 : stats.years[stats.years.length - 1]);
+  await setSensor(first);
+  showReadout();
   const d = await pixels("data/countries.png");
   codes = new Uint16Array(N * N);
   for (let i = 0, j = 0; i < N * N; i++, j += 4) codes[i] = d[j] | d[j + 1] << 8;
